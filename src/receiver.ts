@@ -1,6 +1,10 @@
 import { DEFAULT_MAX_BODY_BYTES, readRawBody } from "./body.js";
 import { WebhookError, errorResponse, isWebhookError } from "./errors.js";
 import type { Provider, VerifiedDelivery } from "./providers/types.js";
+import { assertTtl } from "./store.js";
+import type { IdempotencyStore } from "./store.js";
+
+export const DEFAULT_IDEMPOTENCY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** A verified delivery handed to a handler. */
 export interface WebhookEvent {
@@ -28,6 +32,13 @@ export interface ReceiverOptions {
   provider: Provider;
   /** Handlers by topic. */
   handlers: Readonly<Record<string, WebhookHandler>>;
+  /**
+   * Remembers processed deliveries so a retry is acknowledged without running the handler again.
+   * Without a store every delivery is handled, including repeats.
+   */
+  store?: IdempotencyStore;
+  /** How long a processed delivery is remembered. Defaults to 7 days. */
+  idempotencyTtlMs?: number;
   /** Largest accepted body in bytes. Defaults to 1 MiB. */
   maxBodyBytes?: number;
   /** Clock, injectable for tests. */
@@ -60,10 +71,21 @@ function buildEvent(delivery: VerifiedDelivery, request: Request, rawBody: Uint8
   };
 }
 
+async function seen(store: IdempotencyStore, key: string): Promise<boolean> {
+  try {
+    return await store.has(key);
+  } catch (cause) {
+    throw new WebhookError("store_failed", "could not read the idempotency store", { cause });
+  }
+}
+
 export function createReceiver(options: ReceiverOptions): Receiver {
   const { provider, handlers } = options;
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const now = options.now ?? (() => new Date());
+  const { store } = options;
+  const idempotencyTtlMs = options.idempotencyTtlMs ?? DEFAULT_IDEMPOTENCY_TTL_MS;
+  assertTtl(idempotencyTtlMs);
   if (!Number.isInteger(maxBodyBytes) || maxBodyBytes <= 0) {
     throw new TypeError("maxBodyBytes must be a positive integer");
   }
@@ -79,10 +101,22 @@ export function createReceiver(options: ReceiverOptions): Receiver {
     const handler = Object.hasOwn(handlers, delivery.topic) ? handlers[delivery.topic] : undefined;
     if (handler === undefined) return jsonResponse(200, { status: "ignored" });
 
+    const key = `${delivery.provider}:${delivery.id}`;
+    if (store !== undefined && (await seen(store, key))) return jsonResponse(200, { status: "duplicate" });
+
     try {
       await handler(buildEvent(delivery, request, rawBody, receivedAt));
     } catch (cause) {
       throw new WebhookError("handler_failed", "handler failed", { cause });
+    }
+
+    // Remembered only after the handler succeeded, so a failed delivery is retried.
+    if (store !== undefined) {
+      try {
+        await store.add(key, idempotencyTtlMs);
+      } catch (cause) {
+        throw new WebhookError("store_failed", "could not record the delivery", { cause });
+      }
     }
     return jsonResponse(200, { status: "processed" });
   }

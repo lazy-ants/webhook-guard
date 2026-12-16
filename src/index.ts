@@ -10,5 +10,5 @@ export { stripe, parseStripeSignature, DEFAULT_STRIPE_TOLERANCE_SECONDS } from "
 export type { StripeOptions, ParsedStripeSignature } from "./providers/stripe.js";
 export { MemoryStore } from "./store.js";
 export type { IdempotencyStore, MemoryStoreOptions } from "./store.js";
-export { createReceiver } from "./receiver.js";
+export { createReceiver, DEFAULT_IDEMPOTENCY_TTL_MS } from "./receiver.js";
 export type { Receiver, ReceiverOptions, WebhookEvent, WebhookHandler } from "./receiver.js";

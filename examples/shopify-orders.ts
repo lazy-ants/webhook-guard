@@ -1,5 +1,6 @@
 // A Shopify `orders/create` webhook: verify, ignore repeats, create each order once.
 // Runs offline: `npx tsx examples/shopify-orders.ts`
+// Note: real Shopify ids can exceed 2^53, which JSON.parse rounds. Read `event.text()` and parse ids as strings if you need them exact.
 import { MemoryStore, createReceiver, shopify } from "../src/index.js";
 import { shopifyRequest } from "../src/testing.js";
 
@@ -25,7 +26,7 @@ const delivery = (secret = SECRET) =>
     topic: "orders/create",
     webhookId: "b54557e4-bdd9-4b37-8a5f-bf7d70bcd043",
     shopDomain: "example.myshopify.com",
-    body: { id: 820982911946154508, total_price: "199.00" },
+    body: { id: 4200000001, total_price: "199.00" },
   });
 
 console.log("1. genuine delivery");

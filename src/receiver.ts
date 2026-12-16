@@ -30,8 +30,17 @@ export type WebhookHandler = (event: WebhookEvent) => void | Promise<void>;
 
 export interface ReceiverOptions {
   provider: Provider;
-  /** Handlers by topic. */
+  /**
+   * Handlers by topic. A key is an exact topic (`orders/create`), a prefix ending in `*`
+   * (`orders/*`) or `*` for everything else. The most specific match wins: exact, then the
+   * longest prefix, then `*`.
+   */
   handlers: Readonly<Record<string, WebhookHandler>>;
+  /**
+   * What to do with a topic that has no handler. `ack` (default) answers 200 so the sender
+   * stops retrying; `reject` answers 422 so a missing handler is noticed.
+   */
+  unhandledTopics?: "ack" | "reject";
   /**
    * Remembers processed deliveries so a retry is acknowledged without running the handler again.
    * Without a store every delivery is handled, including repeats.
@@ -79,11 +88,28 @@ async function seen(store: IdempotencyStore, key: string): Promise<boolean> {
   }
 }
 
+/** Pick the handler for a topic: exact, then the longest `prefix*`, then `*`. */
+export function resolveHandler(handlers: Readonly<Record<string, WebhookHandler>>, topic: string): WebhookHandler | undefined {
+  if (Object.hasOwn(handlers, topic) && !topic.endsWith("*")) return handlers[topic];
+  let best: string | undefined;
+  for (const pattern of Object.keys(handlers)) {
+    if (!pattern.endsWith("*") || pattern === "*") continue;
+    const prefix = pattern.slice(0, -1);
+    if (topic.startsWith(prefix) && (best === undefined || prefix.length > best.length - 1)) best = pattern;
+  }
+  if (best !== undefined) return handlers[best];
+  return Object.hasOwn(handlers, "*") ? handlers["*"] : undefined;
+}
+
 export function createReceiver(options: ReceiverOptions): Receiver {
   const { provider, handlers } = options;
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const now = options.now ?? (() => new Date());
   const { store } = options;
+  const unhandledTopics = options.unhandledTopics ?? "ack";
+  if (unhandledTopics !== "ack" && unhandledTopics !== "reject") {
+    throw new TypeError('unhandledTopics must be "ack" or "reject"');
+  }
   const idempotencyTtlMs = options.idempotencyTtlMs ?? DEFAULT_IDEMPOTENCY_TTL_MS;
   assertTtl(idempotencyTtlMs);
   if (!Number.isInteger(maxBodyBytes) || maxBodyBytes <= 0) {
@@ -100,8 +126,11 @@ export function createReceiver(options: ReceiverOptions): Receiver {
     const receivedAt = now();
     const delivery = provider.verify({ headers: request.headers, body: rawBody, now: receivedAt });
 
-    const handler = Object.hasOwn(handlers, delivery.topic) ? handlers[delivery.topic] : undefined;
-    if (handler === undefined) return jsonResponse(200, { status: "ignored" });
+    const handler = resolveHandler(handlers, delivery.topic);
+    if (handler === undefined) {
+      if (unhandledTopics === "reject") throw new WebhookError("unhandled_topic", `no handler for ${delivery.topic}`);
+      return jsonResponse(200, { status: "ignored" });
+    }
 
     const key = `${delivery.provider}:${delivery.id}`;
     // Claimed before the first await, so two parallel copies of one delivery cannot both pass.

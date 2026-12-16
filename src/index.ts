@@ -11,4 +11,4 @@ export type { StripeOptions, ParsedStripeSignature } from "./providers/stripe.js
 export { MemoryStore } from "./store.js";
 export type { IdempotencyStore, MemoryStoreOptions } from "./store.js";
 export { createReceiver, resolveHandler, DEFAULT_IDEMPOTENCY_TTL_MS } from "./receiver.js";
-export type { Receiver, ReceiverOptions, WebhookEvent, WebhookHandler } from "./receiver.js";
+export type { Receiver, ReceiverOptions, TraceEvent, TraceOutcome, WebhookEvent, WebhookHandler } from "./receiver.js";

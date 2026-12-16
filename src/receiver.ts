@@ -1,5 +1,6 @@
 import { DEFAULT_MAX_BODY_BYTES, readRawBody } from "./body.js";
 import { WebhookError, errorResponse, isWebhookError } from "./errors.js";
+import type { WebhookErrorCode } from "./errors.js";
 import type { Provider, VerifiedDelivery } from "./providers/types.js";
 import { assertTtl } from "./store.js";
 import type { IdempotencyStore } from "./store.js";
@@ -28,6 +29,30 @@ export interface WebhookEvent {
 
 export type WebhookHandler = (event: WebhookEvent) => void | Promise<void>;
 
+export type TraceOutcome =
+  | "processed"
+  | "duplicate"
+  | "in_flight"
+  | "ignored"
+  | "rejected"
+  | "handler_failed"
+  | "store_failed";
+
+/** One line per request, for logs and metrics. It never contains the body or any secret. */
+export interface TraceEvent {
+  outcome: TraceOutcome;
+  /** The HTTP status that was sent back. */
+  status: number;
+  /** The error code when the request was not accepted. */
+  errorCode?: WebhookErrorCode;
+  /** Known once the signature has been verified. */
+  provider?: string;
+  id?: string;
+  topic?: string;
+  secretIndex?: number;
+  durationMs: number;
+}
+
 export interface ReceiverOptions {
   provider: Provider;
   /**
@@ -52,6 +77,13 @@ export interface ReceiverOptions {
   maxBodyBytes?: number;
   /** Clock, injectable for tests. */
   now?: () => Date;
+  /** Called once per request after the response is decided. Errors thrown here are ignored. */
+  onEvent?: (event: TraceEvent) => void | Promise<void>;
+}
+
+interface TraceState {
+  outcome: TraceOutcome;
+  delivery?: VerifiedDelivery;
 }
 
 export interface Receiver {
@@ -118,17 +150,19 @@ export function createReceiver(options: ReceiverOptions): Receiver {
 
   const inFlight = new Set<string>();
 
-  async function process(request: Request): Promise<Response> {
+  async function process(request: Request, trace: TraceState): Promise<Response> {
     if (request.method !== "POST") {
       throw new WebhookError("method_not_allowed", "webhooks are delivered with POST", { headers: { allow: "POST" } });
     }
     const rawBody = await readRawBody(request, maxBodyBytes);
     const receivedAt = now();
     const delivery = provider.verify({ headers: request.headers, body: rawBody, now: receivedAt });
+    trace.delivery = delivery;
 
     const handler = resolveHandler(handlers, delivery.topic);
     if (handler === undefined) {
       if (unhandledTopics === "reject") throw new WebhookError("unhandled_topic", `no handler for ${delivery.topic}`);
+      trace.outcome = "ignored";
       return jsonResponse(200, { status: "ignored" });
     }
 
@@ -139,7 +173,10 @@ export function createReceiver(options: ReceiverOptions): Receiver {
     }
     inFlight.add(key);
     try {
-      if (store !== undefined && (await seen(store, key))) return jsonResponse(200, { status: "duplicate" });
+      if (store !== undefined && (await seen(store, key))) {
+        trace.outcome = "duplicate";
+        return jsonResponse(200, { status: "duplicate" });
+      }
 
       try {
         await handler(buildEvent(delivery, request, rawBody, receivedAt));
@@ -158,16 +195,46 @@ export function createReceiver(options: ReceiverOptions): Receiver {
     } finally {
       inFlight.delete(key);
     }
+    trace.outcome = "processed";
     return jsonResponse(200, { status: "processed" });
+  }
+
+  function emit(trace: TraceState, response: Response, startedAt: number, error?: WebhookError): void {
+    if (options.onEvent === undefined) return;
+    const event: TraceEvent = {
+      outcome: trace.outcome,
+      status: response.status,
+      durationMs: Math.max(0, performance.now() - startedAt),
+      ...(error === undefined ? {} : { errorCode: error.code }),
+      ...(trace.delivery === undefined
+        ? {}
+        : { provider: trace.delivery.provider, id: trace.delivery.id, topic: trace.delivery.topic, secretIndex: trace.delivery.secretIndex }),
+    };
+    try {
+      // A broken logger must never change what the sender sees.
+      Promise.resolve(options.onEvent(event)).catch(() => undefined);
+    } catch {
+      /* ignored */
+    }
   }
 
   return {
     async handle(request: Request): Promise<Response> {
+      const startedAt = performance.now();
+      const trace: TraceState = { outcome: "rejected" };
       try {
-        return await process(request);
+        const response = await process(request, trace);
+        emit(trace, response, startedAt);
+        return response;
       } catch (error) {
-        if (isWebhookError(error)) return errorResponse(error);
-        return errorResponse(new WebhookError("internal_error", "unexpected error", { cause: error }));
+        const webhookError = isWebhookError(error) ? error : new WebhookError("internal_error", "unexpected error", { cause: error });
+        if (webhookError.code === "handler_failed") trace.outcome = "handler_failed";
+        else if (webhookError.code === "store_failed") trace.outcome = "store_failed";
+        else if (webhookError.code === "duplicate_in_flight") trace.outcome = "in_flight";
+        else trace.outcome = "rejected";
+        const response = errorResponse(webhookError);
+        emit(trace, response, startedAt, webhookError);
+        return response;
       }
     },
   };

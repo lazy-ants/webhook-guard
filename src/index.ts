@@ -6,3 +6,5 @@ export type { DeliveryInput, Provider, VerifiedDelivery } from "./providers/type
 export type { SecretInput, Secrets, SignatureEncoding } from "./crypto.js";
 export { shopify } from "./providers/shopify.js";
 export type { ShopifyOptions } from "./providers/shopify.js";
+export { stripe, parseStripeSignature, DEFAULT_STRIPE_TOLERANCE_SECONDS } from "./providers/stripe.js";
+export type { StripeOptions, ParsedStripeSignature } from "./providers/stripe.js";

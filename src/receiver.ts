@@ -90,6 +90,8 @@ export function createReceiver(options: ReceiverOptions): Receiver {
     throw new TypeError("maxBodyBytes must be a positive integer");
   }
 
+  const inFlight = new Set<string>();
+
   async function process(request: Request): Promise<Response> {
     if (request.method !== "POST") {
       throw new WebhookError("method_not_allowed", "webhooks are delivered with POST", { headers: { allow: "POST" } });
@@ -102,21 +104,30 @@ export function createReceiver(options: ReceiverOptions): Receiver {
     if (handler === undefined) return jsonResponse(200, { status: "ignored" });
 
     const key = `${delivery.provider}:${delivery.id}`;
-    if (store !== undefined && (await seen(store, key))) return jsonResponse(200, { status: "duplicate" });
-
-    try {
-      await handler(buildEvent(delivery, request, rawBody, receivedAt));
-    } catch (cause) {
-      throw new WebhookError("handler_failed", "handler failed", { cause });
+    // Claimed before the first await, so two parallel copies of one delivery cannot both pass.
+    if (inFlight.has(key)) {
+      throw new WebhookError("duplicate_in_flight", "this delivery is already being processed", { headers: { "retry-after": "1" } });
     }
+    inFlight.add(key);
+    try {
+      if (store !== undefined && (await seen(store, key))) return jsonResponse(200, { status: "duplicate" });
 
-    // Remembered only after the handler succeeded, so a failed delivery is retried.
-    if (store !== undefined) {
       try {
-        await store.add(key, idempotencyTtlMs);
+        await handler(buildEvent(delivery, request, rawBody, receivedAt));
       } catch (cause) {
-        throw new WebhookError("store_failed", "could not record the delivery", { cause });
+        throw new WebhookError("handler_failed", "handler failed", { cause });
       }
+
+      // Remembered only after the handler succeeded, so a failed delivery is retried.
+      if (store !== undefined) {
+        try {
+          await store.add(key, idempotencyTtlMs);
+        } catch (cause) {
+          throw new WebhookError("store_failed", "could not record the delivery", { cause });
+        }
+      }
+    } finally {
+      inFlight.delete(key);
     }
     return jsonResponse(200, { status: "processed" });
   }

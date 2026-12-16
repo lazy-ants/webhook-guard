@@ -1,13 +1,54 @@
 {
   "name": "@lazy-ants/webhook-guard",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Receive commerce webhooks safely: signature checks on the raw body, replay protection and idempotent processing",
   "license": "MIT",
   "author": "Lazy Ants",
+  "homepage": "https://github.com/lazy-ants/webhook-guard#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lazy-ants/webhook-guard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lazy-ants/webhook-guard/issues"
+  },
+  "keywords": [
+    "webhook",
+    "webhooks",
+    "hmac",
+    "shopify",
+    "stripe",
+    "ecommerce",
+    "idempotency",
+    "signature",
+    "security",
+    "fetch"
+  ],
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
   "engines": {
     "node": ">=20"
   },
@@ -15,7 +56,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --import tsx --test test/*.test.ts",
-    "examples": "tsx examples/shopify-orders.ts && tsx examples/stripe-payments.ts && tsx examples/http-server.ts"
+    "examples": "tsx examples/shopify-orders.ts && tsx examples/stripe-payments.ts && tsx examples/http-server.ts",
+    "prepare": "npm run build"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",

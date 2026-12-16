@@ -1,0 +1,24 @@
+{
+  "name": "@lazy-ants/webhook-guard",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Receive commerce webhooks safely: signature checks on the raw body, replay protection and idempotent processing",
+  "license": "MIT",
+  "author": "Lazy Ants",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

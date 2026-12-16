@@ -8,3 +8,5 @@ export { shopify } from "./providers/shopify.js";
 export type { ShopifyOptions } from "./providers/shopify.js";
 export { stripe, parseStripeSignature, DEFAULT_STRIPE_TOLERANCE_SECONDS } from "./providers/stripe.js";
 export type { StripeOptions, ParsedStripeSignature } from "./providers/stripe.js";
+export { MemoryStore } from "./store.js";
+export type { IdempotencyStore, MemoryStoreOptions } from "./store.js";

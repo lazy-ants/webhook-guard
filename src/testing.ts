@@ -1,0 +1,83 @@
+import { createHmac } from "node:crypto";
+
+/**
+ * Helpers for testing your own handlers: sign a payload the way a sender would and
+ * build the `Request` your server would receive. Not meant for production code.
+ */
+
+type Body = string | Uint8Array;
+
+const hmac = (secret: string, data: Body | Buffer) => createHmac("sha256", secret).update(data);
+
+function post(url: string, body: Body, headers: Record<string, string>): Request {
+  return new Request(url, { method: "POST", headers, body: body as BodyInit });
+}
+
+/** The base64 HMAC-SHA256 that Shopify sends in `X-Shopify-Hmac-Sha256`. */
+export function signShopify(secret: string, body: Body): string {
+  return hmac(secret, body).digest("base64");
+}
+
+/** The `Stripe-Signature` header value for a payload signed at `timestampSeconds`. */
+export function signStripe(secret: string, body: Body, timestampSeconds: number = Math.floor(Date.now() / 1000)): string {
+  const signature = createHmac("sha256", secret).update(`${timestampSeconds}.`).update(body).digest("hex");
+  return `t=${timestampSeconds},v1=${signature}`;
+}
+
+/** A hex HMAC-SHA256, with an optional prefix such as `sha256=`. */
+export function signHmac(secret: string, body: Body, options: { encoding?: "hex" | "base64"; prefix?: string } = {}): string {
+  return `${options.prefix ?? ""}${hmac(secret, body).digest(options.encoding ?? "hex")}`;
+}
+
+export interface ShopifyRequestOptions {
+  secret: string;
+  topic: string;
+  /** Request body. Objects are sent as JSON. */
+  body: Body | Record<string, unknown>;
+  /** Delivery id. Defaults to a random UUID. */
+  webhookId?: string;
+  shopDomain?: string;
+  url?: string;
+  headers?: Record<string, string>;
+}
+
+function toBody(body: Body | Record<string, unknown>): Body {
+  return typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body);
+}
+
+/** A correctly signed Shopify webhook request. */
+export function shopifyRequest(options: ShopifyRequestOptions): Request {
+  const body = toBody(options.body);
+  return post(options.url ?? "https://example.test/webhooks/shopify", body, {
+    "content-type": "application/json",
+    "x-shopify-hmac-sha256": signShopify(options.secret, body),
+    "x-shopify-topic": options.topic,
+    "x-shopify-webhook-id": options.webhookId ?? crypto.randomUUID(),
+    ...(options.shopDomain === undefined ? {} : { "x-shopify-shop-domain": options.shopDomain }),
+    ...options.headers,
+  });
+}
+
+export interface StripeRequestOptions {
+  secret: string;
+  /** Event type, for example `payment_intent.succeeded`. */
+  type: string;
+  /** Event id. Defaults to a random one. */
+  id?: string;
+  /** Extra fields merged into the event object. */
+  data?: Record<string, unknown>;
+  /** Unix seconds used for signing. Defaults to now. */
+  timestampSeconds?: number;
+  url?: string;
+  headers?: Record<string, string>;
+}
+
+/** A correctly signed Stripe-style webhook request. */
+export function stripeRequest(options: StripeRequestOptions): Request {
+  const body = JSON.stringify({ id: options.id ?? `evt_${crypto.randomUUID()}`, type: options.type, ...options.data });
+  return post(options.url ?? "https://example.test/webhooks/stripe", body, {
+    "content-type": "application/json",
+    "stripe-signature": signStripe(options.secret, body, options.timestampSeconds),
+    ...options.headers,
+  });
+}

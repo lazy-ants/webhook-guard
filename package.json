@@ -15,7 +15,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --import tsx --test test/*.test.ts",
-    "examples": "tsx examples/shopify-orders.ts && tsx examples/stripe-payments.ts"
+    "examples": "tsx examples/shopify-orders.ts && tsx examples/stripe-payments.ts && tsx examples/http-server.ts"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",

@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-16
+
+First release.
+
+### Added
+
+- `createReceiver`: reads the raw body once, verifies it, routes by topic and answers with clear status codes. Works with `Request` and `Response`.
+- Providers: `shopify()`, `stripe()` (several `v1` signatures, timestamp tolerance) and `genericHmac()`.
+- Constant-time signature comparison against every configured secret, with strict hex and base64 decoding. Secret rotation reports which secret matched.
+- Idempotency: `MemoryStore` (TTL, size limit, eviction count) and `FileStore` (JSON Lines, survives restarts). Deliveries are recorded only after the handler succeeded. Parallel copies of one delivery get `409` with `Retry-After`.
+- Body size limit, checked from `Content-Length` and while streaming.
+- Routing by exact topic, prefix (`orders/*`) or catch-all, with `unhandledTopics: "ack" | "reject"`.
+- `onEvent` trace hook that never contains bodies or secrets, and cannot change a response.
+- Optional Shopify age limit from `X-Shopify-Triggered-At`.
+- `@lazy-ants/webhook-guard/node`: adapter for `node:http`, Express and Connect, plus `FileStore`.
+- `@lazy-ants/webhook-guard/testing`: helpers that sign payloads and build requests.
+- Three offline examples and CI on Node 20 and 22.
+
+### Known limits
+
+- Signature formats follow public documentation and independently computed reference values. They have not been tested against live Shopify or Stripe endpoints.
+- Delivery is at-least-once: a crash between the handler and the store write can run a handler twice.
+
+[0.1.0]: https://github.com/lazy-ants/webhook-guard/releases/tag/v0.1.0

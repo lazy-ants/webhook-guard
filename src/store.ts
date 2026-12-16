@@ -85,6 +85,12 @@ export class MemoryStore implements IdempotencyStore {
     return removed;
   }
 
+  /** The keys that have not expired, with their expiry time in milliseconds, oldest first. */
+  liveEntries(): Array<[string, number]> {
+    const now = this.now();
+    return [...this.entries].filter(([, expiresAt]) => expiresAt > now);
+  }
+
   /**
    * How many keys were dropped before their TTL because the store was full. A non-zero
    * value means a replayed delivery could be processed again: raise `maxEntries`.

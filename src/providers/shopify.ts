@@ -6,6 +6,19 @@ import type { DeliveryInput, Provider, VerifiedDelivery } from "./types.js";
 export interface ShopifyOptions {
   /** App secret(s). Pass several while rotating. */
   secrets: Secrets;
+  /**
+   * Reject deliveries whose `X-Shopify-Triggered-At` is older than this many seconds, or more
+   * than this far in the future. Off by default: Shopify retries failed deliveries for hours, and
+   * those retries keep their original time. Combine this with an idempotency store, which is the
+   * real replay defence for Shopify.
+   */
+  maxAgeSeconds?: number;
+}
+
+function readTriggeredAt(value: string | null): Date | undefined {
+  if (value === null || value.length === 0) return undefined;
+  const time = new Date(value);
+  return Number.isNaN(time.getTime()) ? undefined : time;
 }
 
 /**
@@ -15,6 +28,10 @@ export interface ShopifyOptions {
  */
 export function shopify(options: ShopifyOptions): Provider {
   const secrets = normalizeSecrets(options.secrets);
+  const { maxAgeSeconds } = options;
+  if (maxAgeSeconds !== undefined && (!Number.isFinite(maxAgeSeconds) || maxAgeSeconds < 0)) {
+    throw new TypeError("maxAgeSeconds must be a non-negative number");
+  }
 
   return {
     name: "shopify",
@@ -48,7 +65,15 @@ export function shopify(options: ShopifyOptions): Provider {
         const value = input.headers.get(header);
         if (value !== null && value.length > 0) meta[key] = value;
       }
-      return { provider: "shopify", id, topic, secretIndex, meta };
+
+      const triggeredAt = readTriggeredAt(input.headers.get("x-shopify-triggered-at"));
+      if (maxAgeSeconds !== undefined) {
+        if (triggeredAt === undefined) throw new WebhookError("malformed", "missing or invalid X-Shopify-Triggered-At header");
+        if (Math.abs(input.now.getTime() - triggeredAt.getTime()) > maxAgeSeconds * 1000) {
+          throw new WebhookError("timestamp_outside_tolerance", `delivery is more than ${maxAgeSeconds} seconds from now`);
+        }
+      }
+      return { provider: "shopify", id, topic, secretIndex, meta, ...(triggeredAt === undefined ? {} : { timestamp: triggeredAt }) };
     },
   };
 }

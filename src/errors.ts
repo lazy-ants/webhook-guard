@@ -9,7 +9,8 @@ export type WebhookErrorCode =
   | "unhandled_topic"
   | "duplicate_in_flight"
   | "handler_failed"
-  | "store_failed";
+  | "store_failed"
+  | "internal_error";
 
 export const STATUS_BY_CODE: Readonly<Record<WebhookErrorCode, number>> = {
   method_not_allowed: 405,
@@ -22,6 +23,7 @@ export const STATUS_BY_CODE: Readonly<Record<WebhookErrorCode, number>> = {
   duplicate_in_flight: 409,
   handler_failed: 500,
   store_failed: 500,
+  internal_error: 500,
 };
 
 export interface WebhookErrorOptions {

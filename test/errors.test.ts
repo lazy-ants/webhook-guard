@@ -14,6 +14,7 @@ const expected: Array<[WebhookErrorCode, number]> = [
   ["duplicate_in_flight", 409],
   ["handler_failed", 500],
   ["store_failed", 500],
+  ["internal_error", 500],
 ];
 
 describe("WebhookError", () => {

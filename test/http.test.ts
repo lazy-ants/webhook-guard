@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, describe, it } from "node:test";
+import { MemoryStore, createReceiver, shopify } from "../src/index.js";
+import { BodyAlreadyParsedError, createNodeHandler, toFetchRequest } from "../src/node.js";
+import { signShopify } from "../src/testing.js";
+
+const SECRET = "node-secret";
+const received: Array<{ id: string; raw: string }> = [];
+const adapterErrors: unknown[] = [];
+
+let server: Server;
+let base: string;
+let parsedMode = false;
+
+before(async () => {
+  const receiver = createReceiver({
+    provider: shopify({ secrets: SECRET }),
+    store: new MemoryStore(),
+    maxBodyBytes: 1024,
+    handlers: { "orders/create": (e) => void received.push({ id: e.id, raw: e.text() }) },
+  });
+  const handler = createNodeHandler(receiver, { onError: (e) => void adapterErrors.push(e) });
+  server = createServer((req, res) => {
+    // Simulates a body-parsing middleware that ran before this handler.
+    if (parsedMode) (req as unknown as { body: unknown }).body = { already: "parsed" };
+    void handler(req, res);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(() => new Promise<void>((r) => server.close(() => r())));
+
+const send = (body: string, { id = "n1", secret = SECRET, method = "POST", headers = {} as Record<string, string> } = {}) =>
+  fetch(`${base}/hook`, {
+    method,
+    ...(method === "GET" ? {} : { body }),
+    headers: {
+      "x-shopify-hmac-sha256": signShopify(secret, body),
+      "x-shopify-webhook-id": id,
+      "x-shopify-topic": "orders/create",
+      ...headers,
+    },
+  });
+
+describe("node adapter over a real http server", () => {
+  it("verifies and handles a delivery", async () => {
+    const res = await send('{"order":1}', { id: "http-1" });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { status: "processed" });
+    assert.equal(res.headers.get("content-type"), "application/json");
+    assert.deepEqual(received.at(-1), { id: "http-1", raw: '{"order":1}' });
+  });
+
+  it("hands over the exact bytes, whitespace and unicode included", async () => {
+    const raw = '{ "name": "Zoë ☕",\n  "n": 1.50 }';
+    await send(raw, { id: "http-bytes" });
+    assert.equal(received.at(-1)?.raw, raw);
+  });
+
+  it("acknowledges a repeat as a duplicate", async () => {
+    await send("{}", { id: "http-dup" });
+    const again = await send("{}", { id: "http-dup" });
+    assert.deepEqual(await again.json(), { status: "duplicate" });
+  });
+
+  it("rejects a bad signature with 401", async () => {
+    const res = await send("{}", { id: "http-bad", secret: "wrong" });
+    assert.equal(res.status, 401);
+    assert.ok(!received.some((r) => r.id === "http-bad"));
+  });
+
+  it("rejects GET with 405 and an Allow header", async () => {
+    const res = await send("", { method: "GET" });
+    assert.equal(res.status, 405);
+    assert.equal(res.headers.get("allow"), "POST");
+  });
+
+  it("rejects an oversized body with 413", async () => {
+    const res = await send("x".repeat(5000), { id: "http-big" });
+    assert.equal(res.status, 413);
+  });
+
+  it("sets content-length to the byte length of the body", async () => {
+    const res = await send("{}", { id: "http-len" });
+    assert.equal(Number(res.headers.get("content-length")), (await res.text()).length);
+  });
+
+  it("answers 500 and reports the error when the body was already parsed", async () => {
+    parsedMode = true;
+    try {
+      const res = await send("{}", { id: "http-parsed" });
+      assert.equal(res.status, 500);
+      assert.ok(adapterErrors.at(-1) instanceof BodyAlreadyParsedError);
+    } finally {
+      parsedMode = false;
+    }
+  });
+});
+
+describe("toFetchRequest", () => {
+  const fake = (over: Record<string, unknown>) =>
+    ({ method: "POST", url: "/a/b?x=1", headers: { host: "example.test", "x-multi": ["a", "b"] }, ...over }) as never;
+
+  it("builds the url from host and path", () => {
+    assert.equal(toFetchRequest(fake({ body: Buffer.from("x") })).url, "http://example.test/a/b?x=1");
+  });
+  it("joins repeated headers", () => {
+    assert.equal(toFetchRequest(fake({ body: Buffer.from("x") })).headers.get("x-multi"), "a, b");
+  });
+  it("uses a Buffer body left by express.raw()", async () => {
+    assert.equal(await toFetchRequest(fake({ body: Buffer.from("raw bytes") })).text(), "raw bytes");
+  });
+  it("uses a string body", async () => {
+    assert.equal(await toFetchRequest(fake({ body: "text" })).text(), "text");
+  });
+  it("refuses a body that a JSON parser already turned into an object", () => {
+    assert.throws(() => toFetchRequest(fake({ body: { a: 1 } })), BodyAlreadyParsedError);
+  });
+  it("does not attach a body to a GET", () => {
+    assert.equal(toFetchRequest(fake({ method: "GET" })).body, null);
+  });
+  it("falls back to localhost without a host header", () => {
+    assert.equal(toFetchRequest(fake({ headers: {}, method: "GET" })).url, "http://localhost/a/b?x=1");
+  });
+});

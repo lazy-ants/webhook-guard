@@ -39,7 +39,7 @@ Webhooks are how a store learns that an order was paid or a product changed, and
 The package is not on npm yet. Install it from GitHub:
 
 ```
-npm install github:lazy-ants/webhook-guard#v0.3.0
+npm install github:lazy-ants/webhook-guard#v0.3.1
 ```
 
 It has no runtime dependencies. It needs Node 20 or newer.

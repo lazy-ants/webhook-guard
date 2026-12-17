@@ -63,8 +63,9 @@ export class FileStore implements IdempotencyStore {
       if (remaining > 0) memory.add(line.k, remaining);
     }
 
-    // Rewrite the file when it holds expired, duplicate or damaged lines.
-    if (lines.length > memory.size) await store.compact();
+    // Rewrite the file when it holds expired, duplicate or damaged lines, or when the last line
+    // has no newline: the next append would run into it and both keys would be lost.
+    if (lines.length > memory.size || (content.length > 0 && !content.endsWith("\n"))) await store.compact();
     return store;
   }
 

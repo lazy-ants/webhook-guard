@@ -216,3 +216,18 @@ describe("FileStore", () => {
     await store.close();
   });
 });
+
+it("does not let a last line without a newline swallow the next key", async () => {
+  const path = file();
+  await writeFile(path, JSON.stringify({ k: "first", e: Date.now() + 60_000 }));
+
+  const store = await FileStore.open(path);
+  await store.add("second", 60_000);
+  await store.close();
+
+  const reopened = await FileStore.open(path);
+  assert.equal(reopened.has("first"), true);
+  assert.equal(reopened.has("second"), true);
+  assert.equal(reopened.skippedLines, 0);
+  await reopened.close();
+});

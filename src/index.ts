@@ -10,6 +10,8 @@ export { stripe, parseStripeSignature, DEFAULT_STRIPE_TOLERANCE_SECONDS } from "
 export type { StripeOptions, ParsedStripeSignature } from "./providers/stripe.js";
 export { standardWebhooks, DEFAULT_STANDARD_WEBHOOKS_TOLERANCE_SECONDS } from "./providers/standard.js";
 export type { StandardWebhooksOptions } from "./providers/standard.js";
+export { github } from "./providers/github.js";
+export type { GitHubOptions } from "./providers/github.js";
 export { MemoryStore } from "./store.js";
 export type { IdempotencyStore, MemoryStoreOptions } from "./store.js";
 export { createReceiver, resolveHandler, DEFAULT_IDEMPOTENCY_TTL_MS } from "./receiver.js";

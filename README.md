@@ -51,6 +51,7 @@ It has no runtime dependencies. It needs Node 20 or newer.
 | `shopify()` | `X-Shopify-Hmac-Sha256`, base64 | the raw body | `X-Shopify-Webhook-Id` | `X-Shopify-Topic` |
 | `stripe()` | `Stripe-Signature: t=…,v1=…` | `{t}.{raw body}` | event `id` | event `type` |
 | `standardWebhooks()` | `webhook-signature: v1,…`, base64 | `{webhook-id}.{webhook-timestamp}.{raw body}` | `webhook-id` | payload `type`, else `message` |
+| `github()` | `X-Hub-Signature-256: sha256=…`, hex | the raw body | `X-GitHub-Delivery` | `X-GitHub-Event` |
 | `genericHmac()` | any header you name | the raw body | a function you give | a function you give |
 
 `stripe()` follows the documented Stripe scheme: it accepts several `v1` signatures, ignores other schemes, and rejects timestamps more than 300 seconds from now (`toleranceSeconds`, or `null` to switch the check off). It reads the id and type from the body only after the signature has been verified.
@@ -60,6 +61,8 @@ It has no runtime dependencies. It needs Node 20 or newer.
 ```ts
 standardWebhooks({ secrets: process.env.WEBHOOK_SECRET! });
 ```
+
+`github()` follows GitHub's documented scheme and ignores the older SHA-1 header. A redelivery keeps its `X-GitHub-Delivery`, so the idempotency store skips it once it has been handled. GitHub signs only the body, not the headers: someone who captured a delivery could resend it with another delivery id, so keep the endpoint on HTTPS and make handlers safe to repeat. It is newer than the `v0.2.0` tag.
 
 `genericHmac()` covers senders with a plain HMAC-SHA256 scheme: choose the header, `hex` or `base64`, and an optional prefix such as `sha256=`.
 

@@ -1,6 +1,6 @@
 {
   "name": "@lazy-ants/webhook-guard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Receive commerce webhooks safely: signature checks on the raw body, replay protection and idempotent processing",
   "license": "MIT",
   "author": "Lazy Ants",

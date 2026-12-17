@@ -39,7 +39,7 @@ Webhooks are how a store learns that an order was paid or a product changed, and
 The package is not on npm yet. Install it from GitHub:
 
 ```
-npm install github:lazy-ants/webhook-guard#v0.1.0
+npm install github:lazy-ants/webhook-guard#v0.2.0
 ```
 
 It has no runtime dependencies. It needs Node 20 or newer.
@@ -55,7 +55,7 @@ It has no runtime dependencies. It needs Node 20 or newer.
 
 `stripe()` follows the documented Stripe scheme: it accepts several `v1` signatures, ignores other schemes, and rejects timestamps more than 300 seconds from now (`toleranceSeconds`, or `null` to switch the check off). It reads the id and type from the body only after the signature has been verified.
 
-`standardWebhooks()` implements the symmetric `v1` scheme of the [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) specification. Give it the `whsec_…` secret; several space separated signatures and a 300 second timestamp tolerance are handled. The asymmetric (ed25519) scheme is not supported. It is newer than the `v0.1.0` tag: install without `#v0.1.0` to get it.
+`standardWebhooks()` implements the symmetric `v1` scheme of the [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) specification. Give it the `whsec_…` secret; several space separated signatures and a 300 second timestamp tolerance are handled. The asymmetric (ed25519) scheme is not supported.
 
 ```ts
 standardWebhooks({ secrets: process.env.WEBHOOK_SECRET! });

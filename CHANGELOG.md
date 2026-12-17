@@ -2,6 +2,12 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `standardWebhooks()` provider for the symmetric `v1` scheme of the Standard Webhooks specification, with `standardWebhookRequest` and `signStandardWebhook` test helpers.
+
 ## [0.1.0] - 2026-12-16
 
 First release.

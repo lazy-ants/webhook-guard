@@ -50,9 +50,16 @@ It has no runtime dependencies. It needs Node 20 or newer.
 | --- | --- | --- | --- | --- |
 | `shopify()` | `X-Shopify-Hmac-Sha256`, base64 | the raw body | `X-Shopify-Webhook-Id` | `X-Shopify-Topic` |
 | `stripe()` | `Stripe-Signature: t=…,v1=…` | `{t}.{raw body}` | event `id` | event `type` |
+| `standardWebhooks()` | `webhook-signature: v1,…`, base64 | `{webhook-id}.{webhook-timestamp}.{raw body}` | `webhook-id` | payload `type`, else `message` |
 | `genericHmac()` | any header you name | the raw body | a function you give | a function you give |
 
 `stripe()` follows the documented Stripe scheme: it accepts several `v1` signatures, ignores other schemes, and rejects timestamps more than 300 seconds from now (`toleranceSeconds`, or `null` to switch the check off). It reads the id and type from the body only after the signature has been verified.
+
+`standardWebhooks()` implements the symmetric `v1` scheme of the [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) specification. Give it the `whsec_…` secret; several space separated signatures and a 300 second timestamp tolerance are handled. The asymmetric (ed25519) scheme is not supported. It is newer than the `v0.1.0` tag: install without `#v0.1.0` to get it.
+
+```ts
+standardWebhooks({ secrets: process.env.WEBHOOK_SECRET! });
+```
 
 `genericHmac()` covers senders with a plain HMAC-SHA256 scheme: choose the header, `hex` or `base64`, and an optional prefix such as `sha256=`.
 
@@ -142,7 +149,7 @@ const response = await receiver.handle(
 );
 ```
 
-`signShopify`, `signStripe` and `signHmac` are there too. They are meant for tests, not for production code.
+`standardWebhookRequest`, `signShopify`, `signStripe`, `signStandardWebhook` and `signHmac` are there too. They are meant for tests, not for production code.
 
 ## Examples
 

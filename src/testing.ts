@@ -81,3 +81,35 @@ export function stripeRequest(options: StripeRequestOptions): Request {
     ...options.headers,
   });
 }
+
+/** The `webhook-signature` value of the Standard Webhooks specification. `secret` is base64, `whsec_` optional. */
+export function signStandardWebhook(secret: string, id: string, body: Body, timestampSeconds: number = Math.floor(Date.now() / 1000)): string {
+  const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+  return `v1,${createHmac("sha256", key).update(`${id}.${timestampSeconds}.`).update(body).digest("base64")}`;
+}
+
+export interface StandardWebhookRequestOptions {
+  secret: string;
+  /** Request body. Objects are sent as JSON. */
+  body: Body | Record<string, unknown>;
+  /** Value of `webhook-id`. Defaults to a random one. */
+  id?: string;
+  /** Unix seconds used for signing. Defaults to now. */
+  timestampSeconds?: number;
+  url?: string;
+  headers?: Record<string, string>;
+}
+
+/** A correctly signed Standard Webhooks request. */
+export function standardWebhookRequest(options: StandardWebhookRequestOptions): Request {
+  const body = toBody(options.body);
+  const id = options.id ?? `msg_${crypto.randomUUID()}`;
+  const timestamp = options.timestampSeconds ?? Math.floor(Date.now() / 1000);
+  return post(options.url ?? "https://example.test/webhooks", body, {
+    "content-type": "application/json",
+    "webhook-id": id,
+    "webhook-timestamp": String(timestamp),
+    "webhook-signature": signStandardWebhook(options.secret, id, body, timestamp),
+    ...options.headers,
+  });
+}

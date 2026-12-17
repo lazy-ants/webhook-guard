@@ -2,7 +2,7 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-17
 
 ### Added
 
@@ -37,5 +37,6 @@ First release.
 - Signature formats follow public documentation and independently computed reference values. They have not been tested against live Shopify or Stripe endpoints.
 - Delivery is at-least-once: a crash between the handler and the store write can run a handler twice.
 
+[0.3.0]: https://github.com/lazy-ants/webhook-guard/releases/tag/v0.3.0
 [0.2.0]: https://github.com/lazy-ants/webhook-guard/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lazy-ants/webhook-guard/releases/tag/v0.1.0

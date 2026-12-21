@@ -152,7 +152,7 @@ const response = await receiver.handle(
 );
 ```
 
-`standardWebhookRequest`, `signShopify`, `signStripe`, `signStandardWebhook` and `signHmac` are there too. They are meant for tests, not for production code.
+`githubRequest`, `standardWebhookRequest`, `signShopify`, `signStripe`, `signStandardWebhook` and `signHmac` are there too. They are meant for tests, not for production code.
 
 ## Examples
 

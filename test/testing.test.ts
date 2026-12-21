@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createReceiver, genericHmac, shopify, stripe } from "../src/index.js";
-import { shopifyRequest, signHmac, signShopify, signStripe, stripeRequest } from "../src/testing.js";
+import { createReceiver, genericHmac, github, shopify, stripe } from "../src/index.js";
+import { githubRequest, shopifyRequest, signHmac, signShopify, signStripe, stripeRequest } from "../src/testing.js";
 import { hmacB64, hmacHex } from "./util.js";
 
 describe("testing helpers", () => {
@@ -19,6 +19,19 @@ describe("testing helpers", () => {
   it("signStripe defaults to the current time", () => {
     const t = Number(/^t=(\d+)/.exec(signStripe("k", "b"))?.[1]);
     assert.ok(Math.abs(t - Date.now() / 1000) < 5);
+  });
+
+  it("githubRequest is accepted by the github provider and carries the delivery id", async () => {
+    const seen: string[] = [];
+    const receiver = createReceiver({ provider: github({ secrets: "k" }), handlers: { push: (e) => void seen.push(`${e.id}:${e.topic}`) } });
+    const res = await receiver.handle(githubRequest({ secret: "k", event: "push", body: { ref: "refs/heads/main" }, deliveryId: "d-1" }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(seen, ["d-1:push"]);
+  });
+  it("githubRequest signed with another secret is refused", async () => {
+    const receiver = createReceiver({ provider: github({ secrets: "k" }), handlers: { push: () => undefined } });
+    const res = await receiver.handle(githubRequest({ secret: "other", event: "push", body: "{}" }));
+    assert.equal(res.status, 401);
   });
 
   it("shopifyRequest is accepted by the shopify provider", async () => {

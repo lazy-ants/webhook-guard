@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-29
+
 ### Fixed
 
 - Node adapter: a malformed `Host` header or a path such as `//` no longer answers `500` and logs an error; the request is checked like any other. `TRACE` gets `405`. A path that starts with `//` stays a path instead of replacing the host in `request.url`.

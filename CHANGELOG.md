@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `FileStore`: the file no longer grows for as long as the process runs. It was only cleaned up when it was opened; now it is also rewritten once it holds more than 1000 lines and more than twice the keys in memory.
 - `MemoryStore`: `evictedBeforeExpiry` no longer counts keys that had already expired when they were dropped.
 
 ## [0.4.0] - 2026-12-26

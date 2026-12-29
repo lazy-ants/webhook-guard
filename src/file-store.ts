@@ -3,6 +3,9 @@ import { dirname } from "node:path";
 import { MemoryStore, assertTtl } from "./store.js";
 import type { IdempotencyStore, MemoryStoreOptions } from "./store.js";
 
+/** A running store does not rewrite a file shorter than this. */
+const MIN_LINES_TO_COMPACT = 1_000;
+
 export type FileStoreOptions = MemoryStoreOptions;
 
 interface Line {
@@ -26,11 +29,16 @@ function parseLine(text: string): Line | null {
  * A store that survives restarts. Every added key is appended to a JSON Lines file
  * (`{"k":"<key>","e":<expiry ms>}`); reads are served from memory. One process may
  * write a given file: use a shared store such as Redis or SQL for several processes.
+ * The file is rewritten without expired and dropped keys when it is opened and again
+ * whenever it has grown to more than twice the keys held in memory.
  */
 export class FileStore implements IdempotencyStore {
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
   private skipped = 0;
+  /** Lines in the file, including expired and repeated ones. */
+  private lines = 0;
+  private compactAbove = MIN_LINES_TO_COMPACT;
 
   private constructor(
     private readonly path: string,
@@ -63,6 +71,7 @@ export class FileStore implements IdempotencyStore {
       if (remaining > 0) memory.add(line.k, remaining);
     }
 
+    store.lines = lines.length;
     // Rewrite the file when it holds expired, duplicate or damaged lines, or when the last line
     // has no newline: the next append would run into it and both keys would be lost.
     if (lines.length > memory.size || (content.length > 0 && !content.endsWith("\n"))) await store.compact();
@@ -85,7 +94,8 @@ export class FileStore implements IdempotencyStore {
     this.memory.add(key, ttlMs);
     const line = `${JSON.stringify({ k: key, e: this.now() + ttlMs })}\n`;
     const write = this.queue.then(() => appendFile(this.path, line, { mode: 0o600 }));
-    this.queue = write.catch(() => undefined);
+    // The caller waits for its own line only; a rewrite runs before the next write.
+    this.queue = write.then(() => this.compactIfGrown()).catch(() => undefined);
     return write;
   }
 
@@ -95,10 +105,23 @@ export class FileStore implements IdempotencyStore {
     await this.queue;
   }
 
+  private async compactIfGrown(): Promise<void> {
+    this.lines += 1;
+    if (this.lines <= this.compactAbove || this.lines <= this.memory.size * 2) return;
+    try {
+      await this.compact();
+      this.compactAbove = MIN_LINES_TO_COMPACT;
+    } catch {
+      // The old file is still complete. Try again later, not on every key.
+      this.compactAbove = this.lines * 2;
+    }
+  }
+
   private async compact(): Promise<void> {
     const live = this.memory.liveEntries().map(([k, e]) => JSON.stringify({ k, e }));
     const temp = `${this.path}.tmp`;
     await writeFile(temp, live.length === 0 ? "" : `${live.join("\n")}\n`, { mode: 0o600 });
     await rename(temp, this.path);
+    this.lines = live.length;
   }
 }

@@ -115,7 +115,7 @@ Messages for `5xx` answers are always generic. The cause stays in your logs.
 Pass a `store` and each delivery is processed at most once per `idempotencyTtlMs` (7 days by default). The key is `{provider}:{delivery id}`, and it is written only after the handler succeeds.
 
 - `MemoryStore`: process-local, with a TTL and a size limit (10 000 keys by default). When it is full it drops expired keys first and then the oldest. `evictedBeforeExpiry` counts live keys it had to drop; if it is not zero, raise `maxEntries`.
-- `FileStore` (from `@lazy-ants/webhook-guard/node`): the same, kept in a JSON Lines file so it survives restarts. One process should own a given file.
+- `FileStore` (from `@lazy-ants/webhook-guard/node`): the same, kept in a JSON Lines file so it survives restarts. Expired keys are cleaned out of the file when it is opened and again as it grows. One process should own a given file.
 - Your own: implement `{ has(key), add(key, ttlMs) }` on top of Redis or SQL when several processes receive webhooks. Both methods may return promises.
 
 **This is at-least-once, not exactly-once.** If the process dies after your handler finished and before the key was written, the sender retries and the handler runs again. Make handlers idempotent where it matters (for example, write the order with a unique constraint on the sender's id), and treat the store as the fast path that stops repeats.

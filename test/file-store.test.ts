@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -230,4 +230,54 @@ it("does not let a last line without a newline swallow the next key", async () =
   assert.equal(reopened.has("second"), true);
   assert.equal(reopened.skippedLines, 0);
   await reopened.close();
+});
+
+describe("FileStore: a long-running process", () => {
+  const lineCount = async (path: string) => (await readFile(path, "utf8")).split("\n").length - 1;
+
+  it("keeps the file bounded and loses no live key", async () => {
+    const path = file();
+    const c = clock();
+    const store = await FileStore.open(path, { now: c.now, maxEntries: 100 });
+    for (let i = 0; i < 5_000; i++) {
+      c.advance(1);
+      await store.add(`k${i}`, 50);
+    }
+    await store.close();
+    assert.ok((await lineCount(path)) <= 1_001, `${await lineCount(path)} lines`);
+
+    const reopened = await FileStore.open(path, { now: c.now });
+    for (let i = 4_951; i < 5_000; i++) assert.equal(reopened.has(`k${i}`), true, `k${i}`);
+    assert.equal(reopened.has("k4900"), false);
+    assert.equal(reopened.skippedLines, 0);
+    await reopened.close();
+  });
+
+  it("keeps every key added at the same time as a rewrite", async () => {
+    const path = file();
+    const store = await FileStore.open(path);
+    // One key refreshed often enough to trigger a rewrite, with new keys queued behind it.
+    const repeats = Array.from({ length: 1_500 }, () => store.add("same", 60_000));
+    const others = Array.from({ length: 300 }, (_, i) => store.add(`k${i}`, 60_000));
+    await Promise.all([...repeats, ...others]);
+    await store.close();
+    assert.ok((await lineCount(path)) < 1_800);
+
+    const reopened = await FileStore.open(path);
+    assert.equal(reopened.has("same"), true);
+    for (let i = 0; i < 300; i++) assert.equal(reopened.has(`k${i}`), true, `k${i}`);
+    assert.equal(reopened.skippedLines, 0);
+    await reopened.close();
+  });
+
+  it("keeps accepting keys when the file cannot be rewritten", async () => {
+    const path = file();
+    await mkdir(`${path}.tmp`); // the rewrite needs this name
+    const store = await FileStore.open(path);
+    for (let i = 0; i < 1_100; i++) await store.add("same", 60_000);
+    await store.add("last", 60_000);
+    await store.close();
+    assert.equal(await lineCount(path), 1_101);
+    assert.match(await readFile(path, "utf8"), /"last"/);
+  });
 });

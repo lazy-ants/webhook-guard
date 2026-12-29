@@ -147,8 +147,8 @@ describe("MemoryStore", () => {
       s.add("b", 5);
       c.advance(10); // a and b are expired but no sweep is due yet
       s.add("c", 1000); // over the limit: the oldest is evicted instead of scanning
-      assert.equal(s.size, 2);
-      assert.equal(s.evictedBeforeExpiry, 1);
+      assert.equal(s.size, 2); // a scan would have removed b as well
+      assert.equal(s.evictedBeforeExpiry, 0);
     });
 
     it("holds the default of 10 000 keys", () => {
@@ -191,4 +191,16 @@ describe("MemoryStore", () => {
       assert.equal(s.sweep(), 0);
     });
   });
+});
+
+it("does not count an expired key as evicted before its expiry", () => {
+  let now = 0;
+  const store = new MemoryStore({ now: () => now, maxEntries: 2 });
+  store.add("a", 10);
+  store.add("b", 1_000);
+  now = 20;
+  store.add("c", 1_000); // drops "a", expired but not swept yet
+  assert.equal(store.evictedBeforeExpiry, 0);
+  store.add("d", 1_000); // drops "b", still live
+  assert.equal(store.evictedBeforeExpiry, 1);
 });

@@ -102,10 +102,12 @@ export class MemoryStore implements IdempotencyStore {
   private makeRoom(): void {
     if (this.now() - this.lastSweep >= this.sweepIntervalMs) this.sweep();
     while (this.entries.size > this.maxEntries) {
-      const oldest = this.entries.keys().next();
+      const oldest = this.entries.entries().next();
       if (oldest.done) return;
-      this.entries.delete(oldest.value);
-      this.evicted += 1;
+      const [key, expiresAt] = oldest.value;
+      this.entries.delete(key);
+      // Between sweeps the oldest key may have expired already; dropping it loses nothing.
+      if (expiresAt > this.now()) this.evicted += 1;
     }
   }
 

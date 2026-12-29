@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `MemoryStore`: `evictedBeforeExpiry` no longer counts keys that had already expired when they were dropped.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added

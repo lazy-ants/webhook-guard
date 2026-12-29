@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Node adapter: a malformed `Host` header or a path such as `//` no longer answers `500` and logs an error; the request is checked like any other. `TRACE` gets `405`. A path that starts with `//` stays a path instead of replacing the host in `request.url`.
 - `FileStore`: the file no longer grows for as long as the process runs. It was only cleaned up when it was opened; now it is also rewritten once it holds more than 1000 lines and more than twice the keys in memory.
 - `MemoryStore`: `evictedBeforeExpiry` no longer counts keys that had already expired when they were dropped.
 

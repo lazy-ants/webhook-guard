@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
+import { connect } from "node:net";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { MemoryStore, createReceiver, shopify } from "../src/index.js";
@@ -100,12 +101,43 @@ describe("node adapter over a real http server", () => {
   });
 });
 
+describe("node adapter: requests no webhook sender makes", () => {
+  /** `fetch` refuses to send these, so write the bytes and return the status line. */
+  const sendRaw = (head: string) =>
+    new Promise<string>((resolve, reject) => {
+      const socket = connect((server.address() as AddressInfo).port, "127.0.0.1", () => {
+        socket.write(`${head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+      });
+      let answer = "";
+      socket.on("data", (data) => (answer += data.toString()));
+      socket.on("error", reject);
+      socket.on("close", () => resolve(answer.split("\r\n")[0] ?? ""));
+    });
+
+  const cases: Array<[string, string, RegExp]> = [
+    ["a malformed Host header", "POST /hook HTTP/1.1\r\nHost: a b", / 401 /],
+    ["a path of two slashes", "POST // HTTP/1.1\r\nHost: x", / 401 /],
+    ["an absolute target that is not a URL", "POST http://a:99999/ HTTP/1.1\r\nHost: x", / 401 /],
+    ["TRACE", "TRACE /hook HTTP/1.1\r\nHost: x", / 405 /],
+  ];
+  for (const [name, head, status] of cases) {
+    it(`refuses ${name} without reporting an adapter error`, async () => {
+      const before = adapterErrors.length;
+      assert.match(await sendRaw(head), status);
+      assert.equal(adapterErrors.length, before);
+    });
+  }
+});
+
 describe("toFetchRequest", () => {
   const fake = (over: Record<string, unknown>) =>
     ({ method: "POST", url: "/a/b?x=1", headers: { host: "example.test", "x-multi": ["a", "b"] }, ...over }) as never;
 
   it("builds the url from host and path", () => {
     assert.equal(toFetchRequest(fake({ body: Buffer.from("x") })).url, "http://example.test/a/b?x=1");
+  });
+  it("keeps a path that starts with two slashes on the same host", () => {
+    assert.equal(toFetchRequest(fake({ url: "//other.test/x", method: "GET" })).url, "http://example.test//other.test/x");
   });
   it("joins repeated headers", () => {
     assert.equal(toFetchRequest(fake({ body: Buffer.from("x") })).headers.get("x-multi"), "a, b");

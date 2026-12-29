@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
+import { WebhookError, errorResponse } from "./errors.js";
 import type { Receiver } from "./receiver.js";
 
 /** A request that already carries a body, as `express.raw()` or a body-parsing middleware leaves it. */
@@ -29,13 +30,22 @@ function toHeaders(req: IncomingMessage): Headers {
   return headers;
 }
 
+/** The request URL. The path and `Host` come from the sender, so neither may make this throw. */
+function toUrl(req: IncomingMessage): URL {
+  const target = req.url ?? "/";
+  const host = req.headers.host ?? "localhost";
+  const base = URL.canParse(`http://${host}`) ? new URL(`http://${host}`).origin : "http://localhost";
+  // Joined, not resolved: resolving would read a path such as `//name/x` as another host.
+  if (target.startsWith("/")) return new URL(base + target);
+  return URL.canParse(target, base) ? new URL(target, base) : new URL(base);
+}
+
 /**
  * Convert a Node request into a Fetch `Request`. The body is streamed, not buffered.
  * Bodies that `express.raw()` already read into a Buffer are used as they are.
  */
 export function toFetchRequest(req: IncomingMessage): Request {
-  const host = req.headers.host ?? "localhost";
-  const url = new URL(req.url ?? "/", `http://${host}`);
+  const url = toUrl(req);
   const method = req.method ?? "GET";
   const headers = toHeaders(req);
   const init: RequestInit & { duplex?: "half" } = { method, headers };
@@ -81,7 +91,11 @@ export function createNodeHandler(receiver: Receiver, options: NodeHandlerOption
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     let response: Response;
     try {
-      response = await receiver.handle(toFetchRequest(req));
+      // A Fetch `Request` cannot carry TRACE, so it is refused here like any other method.
+      response =
+        req.method === "TRACE"
+          ? errorResponse(new WebhookError("method_not_allowed", "webhooks are delivered with POST", { headers: { allow: "POST" } }))
+          : await receiver.handle(toFetchRequest(req));
     } catch (error) {
       onError(error);
       response = new Response(JSON.stringify({ error: "internal_error", message: "internal error" }), {

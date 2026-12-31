@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
 ### Added
 
 - `onError(error, event)` on `createReceiver`: called for every `5xx` answer, with the original error in `error.cause`. Until now an error thrown by a handler or a store was dropped, although the README said it stayed in the logs.

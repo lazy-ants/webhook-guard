@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { MemoryStore, createReceiver, shopify } from "../src/index.js";
-import type { TraceEvent } from "../src/index.js";
+import type { TraceEvent, WebhookError } from "../src/index.js";
 import { shopifyRequest } from "./util.js";
 
 const provider = shopify({ secrets: "s3cret" });
@@ -158,6 +158,64 @@ describe("receiver: trace hook", () => {
       });
       assert.equal((await receiver.handle(shopifyRequest({ secret: "wrong" }))).status, 401);
     });
+  });
+
+  describe("onError", () => {
+    type Reported = { error: WebhookError; event: TraceEvent };
+    const collect = () => {
+      const reported: Reported[] = [];
+      return { reported, onError: (error: WebhookError, event: TraceEvent) => void reported.push({ error, event }) };
+    };
+
+    it("hands over what the handler threw, and the sender still sees a generic message", async () => {
+      const { reported, onError } = collect();
+      const cause = new Error("connection refused");
+      const { receiver } = setup(() => Promise.reject(cause), { onError });
+      const res = await receiver.handle(shopifyRequest({ id: "e1" }));
+      assert.deepEqual(await res.json(), { error: "handler_failed", message: "internal error" });
+      assert.equal(reported.length, 1);
+      assert.equal(reported[0]?.error.code, "handler_failed");
+      assert.equal(reported[0]?.error.cause, cause);
+      assert.equal(reported[0]?.event.id, "e1");
+      assert.equal(reported[0]?.event.topic, "orders/create");
+    });
+
+    it("hands over what the store threw", async () => {
+      const { reported, onError } = collect();
+      const cause = new Error("disk full");
+      const store = { has: () => false, add: () => Promise.reject(cause) };
+      const { receiver } = setup(undefined, { onError, store });
+      await receiver.handle(shopifyRequest());
+      assert.equal(reported[0]?.error.code, "store_failed");
+      assert.equal(reported[0]?.error.cause, cause);
+    });
+
+    it("works without onEvent", async () => {
+      const { reported, onError } = collect();
+      const { receiver } = setup(() => Promise.reject(new Error("x")), { onError, onEvent: undefined });
+      await receiver.handle(shopifyRequest());
+      assert.equal(reported.length, 1);
+    });
+
+    it("is not called for accepted or refused requests", async () => {
+      const { reported, onError } = collect();
+      const { receiver } = setup(undefined, { onError });
+      await receiver.handle(shopifyRequest());
+      await receiver.handle(shopifyRequest({ secret: "wrong" }));
+      await receiver.handle(shopifyRequest({ method: "GET" }));
+      assert.deepEqual(reported, []);
+    });
+
+    for (const [name, hook] of [
+      ["throws", () => { throw new Error("logger down"); }],
+      ["rejects", () => Promise.reject(new Error("logger down"))],
+    ] as const) {
+      it(`does not change the answer when it ${name}`, async () => {
+        const { receiver, events } = setup(() => Promise.reject(new Error("x")), { onError: hook });
+        assert.equal((await receiver.handle(shopifyRequest())).status, 500);
+        assert.equal(events.length, 1);
+      });
+    }
   });
 
   it("does nothing when no hook is set", async () => {

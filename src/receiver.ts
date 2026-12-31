@@ -79,6 +79,12 @@ export interface ReceiverOptions {
   now?: () => Date;
   /** Called once per request after the response is decided. Errors thrown here are ignored. */
   onEvent?: (event: TraceEvent) => void | Promise<void>;
+  /**
+   * Called when a request is answered with a 5xx, because the sender only sees a generic message.
+   * `error.cause` is what your handler or store threw, so it may contain details that `onEvent`
+   * leaves out on purpose. Errors thrown here are ignored.
+   */
+  onError?: (error: WebhookError, event: TraceEvent) => void | Promise<void>;
 }
 
 interface TraceState {
@@ -131,6 +137,15 @@ export function resolveHandler(handlers: Readonly<Record<string, WebhookHandler>
   }
   if (best !== undefined) return handlers[best];
   return Object.hasOwn(handlers, "*") ? handlers["*"] : undefined;
+}
+
+/** Run a hook. A broken logger must never change what the sender sees. */
+function notify(hook: () => void | Promise<void>): void {
+  try {
+    Promise.resolve(hook()).catch(() => undefined);
+  } catch {
+    /* ignored */
+  }
 }
 
 export function createReceiver(options: ReceiverOptions): Receiver {
@@ -200,7 +215,7 @@ export function createReceiver(options: ReceiverOptions): Receiver {
   }
 
   function emit(trace: TraceState, response: Response, startedAt: number, error?: WebhookError): void {
-    if (options.onEvent === undefined) return;
+    const { onEvent, onError } = options;
     const event: TraceEvent = {
       outcome: trace.outcome,
       status: response.status,
@@ -210,12 +225,8 @@ export function createReceiver(options: ReceiverOptions): Receiver {
         ? {}
         : { provider: trace.delivery.provider, id: trace.delivery.id, topic: trace.delivery.topic, secretIndex: trace.delivery.secretIndex }),
     };
-    try {
-      // A broken logger must never change what the sender sees.
-      Promise.resolve(options.onEvent(event)).catch(() => undefined);
-    } catch {
-      /* ignored */
-    }
+    if (onEvent !== undefined) notify(() => onEvent(event));
+    if (onError !== undefined && error !== undefined && error.status >= 500) notify(() => onError(error, event));
   }
 
   return {

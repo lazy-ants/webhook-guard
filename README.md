@@ -108,7 +108,7 @@ A handler receives a `WebhookEvent`: `id`, `topic`, `provider`, `receivedAt`, `t
 | Handler threw | `500` | `{"error":"handler_failed","message":"internal error"}` |
 | Idempotency store failed | `500` | `{"error":"store_failed", …}` |
 
-Messages for `5xx` answers are always generic. The cause stays in your logs.
+Messages for `5xx` answers are always generic. Pass [`onError`](#observability) to get the cause: without it, what your handler threw is not logged anywhere.
 
 ## Idempotency
 
@@ -140,6 +140,12 @@ The adapter streams the request, so the size limit applies before the whole body
 
 ```ts
 onEvent: (e) => logger.info(e, "webhook"),
+```
+
+`onError` is called for every request that the receiver answers with a `5xx`. `error.cause` is the original error from your handler or store, and the second argument is the same event that `onEvent` gets. Unlike `onEvent`, it can carry whatever your own code put into an error message.
+
+```ts
+onError: (error, e) => logger.error({ err: error.cause ?? error, id: e.id, topic: e.topic }, error.message),
 ```
 
 ## Testing your handlers

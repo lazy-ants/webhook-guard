@@ -6,6 +6,7 @@ import type { WebhookErrorCode } from "../src/index.js";
 const expected: Array<[WebhookErrorCode, number]> = [
   ["method_not_allowed", 405],
   ["body_too_large", 413],
+  ["body_incomplete", 400],
   ["malformed", 400],
   ["signature_missing", 401],
   ["signature_invalid", 401],

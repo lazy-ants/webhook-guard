@@ -26,13 +26,23 @@ export async function readRawBody(request: Request, maxBytes: number = DEFAULT_M
   }
 
   if (request.body === null) return new Uint8Array(0);
+  if (request.bodyUsed) {
+    // Our side read it, not the sender, so this is not a WebhookError.
+    throw new TypeError("the request body was already read. A signature covers the raw bytes: pass the request on unread, or a clone() made before reading.");
+  }
 
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
+    let part;
+    try {
+      part = await reader.read();
+    } catch (cause) {
+      throw new WebhookError("body_incomplete", "the request body ended before it was complete", { cause });
+    }
+    if (part.done) break;
+    const { value } = part;
     total += value.byteLength;
     if (total > maxBytes) {
       await reader.cancel().catch(() => undefined);

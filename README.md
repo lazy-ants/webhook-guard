@@ -102,6 +102,7 @@ A handler receives a `WebhookEvent`: `id`, `topic`, `provider`, `receivedAt`, `t
 | Topic without a handler | `200` | `{"status":"ignored"}` (`422` with `unhandledTopics: "reject"`) |
 | Not `POST` | `405` | `Allow: POST` |
 | Body over the limit (1 MiB by default) | `413` | checked from `Content-Length` and while streaming |
+| Upload broke off before the end | `400` | `{"error":"body_incomplete", …}` |
 | Signature missing, wrong or expired | `401` | `{"error":"signature_invalid", …}` |
 | Required headers or event fields missing | `400` | `{"error":"malformed", …}` |
 | Same delivery still running | `409` | `Retry-After: 1` |

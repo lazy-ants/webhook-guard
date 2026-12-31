@@ -2,6 +2,7 @@
 export type WebhookErrorCode =
   | "method_not_allowed"
   | "body_too_large"
+  | "body_incomplete"
   | "malformed"
   | "signature_missing"
   | "signature_invalid"
@@ -15,6 +16,7 @@ export type WebhookErrorCode =
 export const STATUS_BY_CODE: Readonly<Record<WebhookErrorCode, number>> = {
   method_not_allowed: 405,
   body_too_large: 413,
+  body_incomplete: 400,
   malformed: 400,
   signature_missing: 401,
   signature_invalid: 401,

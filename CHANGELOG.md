@@ -7,6 +7,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `onError(error, event)` on `createReceiver`: called for every `5xx` answer, with the original error in `error.cause`. Until now an error thrown by a handler or a store was dropped, although the README said it stayed in the logs.
+- Error code `body_incomplete` (`400`).
+
+### Fixed
+
+- A sender that disconnects in the middle of an upload is counted as `rejected` with `400 body_incomplete`, not as a `500 internal_error`, so it no longer looks like a fault in your server.
+- A `Request` whose body was already read still gets `500`, but the error now says what went wrong.
 
 ## [0.4.1] - 2026-12-29
 

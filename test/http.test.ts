@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import { connect } from "node:net";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { MemoryStore, createReceiver, shopify } from "../src/index.js";
+import type { TraceEvent } from "../src/index.js";
 import { BodyAlreadyParsedError, createNodeHandler, toFetchRequest } from "../src/node.js";
 import { signShopify } from "../src/testing.js";
 
@@ -127,6 +128,36 @@ describe("node adapter: requests no webhook sender makes", () => {
       assert.equal(adapterErrors.length, before);
     });
   }
+});
+
+describe("node adapter: a sender that disconnects", () => {
+  it("counts an upload that breaks off as a refused request, not as a server error", async () => {
+    const reported: unknown[] = [];
+    let resolveEvent!: (event: TraceEvent) => void;
+    const traced = new Promise<TraceEvent>((r) => (resolveEvent = r));
+    const receiver = createReceiver({
+      provider: shopify({ secrets: SECRET }),
+      handlers: { "*": () => assert.fail("must not run") },
+      onEvent: (e) => resolveEvent(e),
+      onError: (e) => void reported.push(e),
+    });
+    const handler = createNodeHandler(receiver, { onError: (e) => void reported.push(e) });
+    let socket: Socket | undefined;
+    const local = createServer((req, res) => {
+      void handler(req, res);
+      req.once("data", () => socket?.destroy());
+    });
+    await new Promise<void>((r) => local.listen(0, "127.0.0.1", r));
+    try {
+      socket = connect((local.address() as AddressInfo).port, "127.0.0.1");
+      socket.write("POST /hook HTTP/1.1\r\nHost: x\r\nContent-Length: 500\r\n\r\nabc");
+      const event = await traced;
+      assert.deepEqual([event.outcome, event.status, event.errorCode], ["rejected", 400, "body_incomplete"]);
+      assert.deepEqual(reported, []);
+    } finally {
+      await new Promise<void>((r) => local.close(() => r()));
+    }
+  });
 });
 
 describe("toFetchRequest", () => {

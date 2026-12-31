@@ -92,6 +92,32 @@ describe("readRawBody", () => {
     assert.equal(new TextDecoder().decode(await readRawBody(req, 100)), "ok");
   });
 
+  it("reports a stream that breaks off as body_incomplete and keeps the cause", async () => {
+    const cause = new Error("aborted");
+    let sent = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent) controller.error(cause);
+        else controller.enqueue(Uint8Array.from([1]));
+        sent = true;
+      },
+    });
+    const req = new Request("https://example.test/hook", { method: "POST", body: stream, duplex: "half" } as RequestInit);
+    await assert.rejects(readRawBody(req), (e: unknown) => {
+      assert.ok(e instanceof WebhookError);
+      assert.equal(e.code, "body_incomplete");
+      assert.equal(e.status, 400);
+      assert.equal(e.cause, cause);
+      return true;
+    });
+  });
+
+  it("says so when the body was already read, instead of blaming the sender", async () => {
+    const req = post("{}");
+    await req.text();
+    await assert.rejects(readRawBody(req), { name: "TypeError", message: /already read/ });
+  });
+
   it("uses a 1 MiB default limit", () => {
     assert.equal(DEFAULT_MAX_BODY_BYTES, 1024 * 1024);
   });
